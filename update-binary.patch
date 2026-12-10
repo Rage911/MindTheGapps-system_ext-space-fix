@@ -1,0 +1,85 @@
+--- original/META-INF/com/google/android/update-binary
++++ patched/META-INF/com/google/android/update-binary
+@@ -1,4 +1,9 @@
+ #!/sbin/sh
++#
++# Modified on 2026-12-10 for ROMs with too little free space on system_ext:
++# the system_ext payload is installed to /system, and system_ext is no longer
++# checked for free space or written to (except for removing Provision).
++# Original: MindTheGapps vendor_gapps, GNU GPL v2.
+ 
+ OUTFD="/proc/self/fd/$2"
+ ZIP=$3
+@@ -85,7 +90,8 @@
+ compute_apps_size() {
+   NEEDED_STORAGE_SYSTEM=$(expr $(du -cs `find -maxdepth 1 -mindepth 1 ! -name product ! -name system_ext` | tail -n1 | cut -f1) + $STORAGE_BUFFER)
+   NEEDED_STORAGE_PRODUCT=$(expr $(du -s ./product | cut -f1) + $STORAGE_BUFFER)
+-  NEEDED_STORAGE_SYSTEM_EXT=$(expr $(du -s ./system_ext | cut -f1) + $STORAGE_BUFFER)
++  # patched: nothing is installed into system_ext (its payload was moved to /system)
++  NEEDED_STORAGE_SYSTEM_EXT=0
+ 
+   RECLAIMABLE_STORAGE_SYSTEM=$(find . ! -path "./product/*" ! -path "./system_ext/*" -type f | sed "s|^./|$SYSTEM_OUT/|" | xargs ls -d 2>/dev/null | xargs du -cs PLACEHOLDER 2>/dev/null | tail -n1 |  cut -f1)
+   NEEDED_STORAGE_SYSTEM=$(expr $NEEDED_STORAGE_SYSTEM - $RECLAIMABLE_STORAGE_SYSTEM)
+@@ -93,15 +99,9 @@
+   RECLAIMABLE_STORAGE_PRODUCT=$(find ./product -type f | sed "s|^./|$SYSTEM_OUT/|" | xargs ls -d 2>/dev/null | xargs du -cs PLACEHOLDER 2>/dev/null | tail -n1 |  cut -f1)
+   NEEDED_STORAGE_PRODUCT=$(expr $NEEDED_STORAGE_PRODUCT - $RECLAIMABLE_STORAGE_PRODUCT)
+ 
+-  RECLAIMABLE_STORAGE_SYSTEM_EXT=$(find ./system_ext -type f | sed "s|^./|$SYSTEM_OUT/|" | xargs ls -d 2>/dev/null | xargs du -cs PLACEHOLDER 2>/dev/null | tail -n1 |  cut -f1)
+-  NEEDED_STORAGE_SYSTEM_EXT=$(expr $NEEDED_STORAGE_SYSTEM_EXT - $RECLAIMABLE_STORAGE_SYSTEM_EXT)
+-
+   if [ -z "$PRODUCT_BLOCK" ]; then
+     NEEDED_STORAGE_SYSTEM=$(expr $NEEDED_STORAGE_SYSTEM + $NEEDED_STORAGE_PRODUCT - $STORAGE_BUFFER)
+   fi
+-  if [ -z "$SYSTEM_EXT_BLOCK" ]; then
+-    NEEDED_STORAGE_SYSTEM=$(expr $NEEDED_STORAGE_SYSTEM + $NEEDED_STORAGE_SYSTEM_EXT - $STORAGE_BUFFER)
+-  fi
+ }
+ 
+ remove_big_optional_apps() {
+@@ -114,12 +114,13 @@
+   rm -rf product/priv-app/Velvet
+   rm -rf product/priv-app/VelvetTitan
+   rm -rf product/priv-app/Wellbeing
+-  rm -rf system_ext/priv-app/SetupWizard
++  rm -rf priv-app/SetupWizard
+ }
+ 
+ ui_print "**********************"
+ ui_print "MindTheGapps installer"
+ ui_print "**********************"
++ui_print "Patched: system_ext payload is installed to /system"
+ 
+ ui_print "Extracting files"
+ TMP=/tmp
+@@ -270,13 +271,6 @@
+     error_no_space
+   fi
+ fi
+-if [ -n "$SYSTEM_EXT_BLOCK" ] && [ "$SYSTEM_EXT_STORAGE" -lt "$NEEDED_STORAGE_SYSTEM_EXT" ]; then
+-  remove_big_optional_apps
+-  compute_apps_size
+-  if [ "$SYSTEM_EXT_STORAGE" -lt "$NEEDED_STORAGE_SYSTEM_EXT" ]; then
+-    error_no_space
+-  fi
+-fi
+ 
+ ui_print "Generating addon.d file"
+ cat addon.d/addond_head > addon.d/30-gapps.sh
+@@ -308,12 +302,13 @@
+ if [ -n "$PRODUCT_BLOCK" ]; then
+   cp --preserve=a -r ./product/* /product
+ fi
+-if [ -n "$SYSTEM_EXT_BLOCK" ]; then
+-  cp --preserve=a -r ./system_ext/* /system_ext
+-fi
+ 
+-if [ -e system_ext/priv-app/SetupWizard ] ; then
++# patched: nothing is copied into system_ext; only the stock Provision app is removed
++if [ -e priv-app/SetupWizard ] ; then
+   rm -rf "${SYSTEM_OUT}/system_ext/priv-app/Provision"
++  if [ -n "$SYSTEM_EXT_BLOCK" ]; then
++    rm -rf /system_ext/priv-app/Provision
++  fi
+ fi
+ 
+ cleanup
